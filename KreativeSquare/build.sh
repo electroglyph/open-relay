@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+set -eo pipefail
+
 # Find FontForge
 if command -v fontforge >/dev/null 2>&1; then
 	FONTFORGE="fontforge"
@@ -29,7 +31,12 @@ fi
 SFDPATCH="python ../openrelay-tools/tools/sfdpatch.py"
 BLOCKS="python ../openrelay-tools/tools/blocks.py"
 UNIDATA="python ../openrelay-tools/tools/unicodedata.py"
-PUAABOOK="python ../openrelay-tools/tools/puaabook.py"
+# Load the standard library module before the sibling unicodedata.py generator.
+generate_pua_book() {
+    python -c 'import runpy, sys, unicodedata
+sys.path.insert(0, "../openrelay-tools/tools")
+runpy.run_module("puaabook", run_name="__main__")' "$@"
+}
 PYPUAA="python ../openrelay-tools/tools/pypuaa.py"
 
 # Clean
@@ -49,16 +56,22 @@ $FONTFORGE -lang=ff -c 'i = 1; while (i < $argc); Open($argv[i]); Generate($argv
 # Add OpenType features
 $FONTTOOLS feaLib -o KreativeSquare.ttf ksquare.fea KreativeSquareTmp.ttf
 
+# Optionally replace printable ASCII in the regular edition only.
+if [[ -n "${FIRA_MEDIUM:-}" ]]; then
+    python fira.py KreativeSquare.ttf "$FIRA_MEDIUM" KreativeSquareTmp.ttf
+    mv KreativeSquareTmp.ttf KreativeSquare.ttf
+fi
+
 # Remove intermediate artifacts
 rm KreativeSquareSM.sfd
 rm KreativeSquareTmp.sfd
-rm KreativeSquareTmp.ttf
+rm -f KreativeSquareTmp.ttf
 
 # Inject PUAA table
 PUAAFLAGS="zuombxkkehsl"
 $BLOCKS $PUAAFLAGS > Blocks.txt
 $UNIDATA $PUAAFLAGS > UnicodeData.txt
-$PUAABOOK -D Blocks.txt UnicodeData.txt -I KreativeSquare.ttf -O pua.html
+generate_pua_book -D Blocks.txt UnicodeData.txt -I KreativeSquare.ttf -O pua.html
 $PYPUAA compile -D Blocks.txt UnicodeData.txt -I KreativeSquare.ttf KreativeSquareSM.ttf
 rm Blocks.txt UnicodeData.txt
 
@@ -67,7 +80,7 @@ $TTF2EOT < KreativeSquare.ttf > KreativeSquare.eot
 $TTF2EOT < KreativeSquareSM.ttf > KreativeSquareSM.eot
 
 # Create zip
-zip KreativeSquare.zip OFL.txt KreativeSquare*.ttf KreativeSquare*.eot pua.html
+zip KreativeSquare.zip OFL.txt KreativeSquare{,SM}.ttf KreativeSquare{,SM}.eot pua.html
 
 # Create lowercase versions
 mkdir kreativesquare
